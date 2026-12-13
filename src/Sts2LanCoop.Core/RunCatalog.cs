@@ -197,20 +197,50 @@ public sealed class RunCatalog(string root, RunKind kind = RunKind.Lan)
             if (Directory.Exists(directory)) { CheckTree(directory); Directory.Delete(directory, true); }
         }
     }
-    public void Prune(RunEntry entry, params string[] pinned)
+    // Schema-1 migration backup retention (0.8.0 design 7.1): kept until a schema-2 save of this run has verified,
+    // then for this long, then reclaimed together with the old revision it pins. Deleting or ending the run still
+    // removes it at once.
+    public static readonly TimeSpan MigrationBackupRetention = TimeSpan.FromDays(7);
+    public void Prune(RunEntry entry, params string[] pinned) => Prune(entry, DateTimeOffset.UtcNow, pinned);
+    public void Prune(RunEntry entry, DateTimeOffset now, params string[] pinned)
     {
-        var migration = Path.Combine(RunDir(entry.Id), "manifest.schema1.backup");
+        var runDir = RunDir(entry.Id);
+        var migration = Path.Combine(runDir, "manifest.schema1.backup");
         if (File.Exists(migration))
         {
             var old = JsonSerializer.Deserialize<RunEntry>(File.ReadAllBytes(migration), Json) ?? throw new InvalidDataException("迁移备份无效。");
-            pinned = pinned.Append(old.Revision).ToArray();
+            if (!ReclaimMigrationBackup(entry, migration, now)) pinned = pinned.Append(old.Revision).ToArray();
         }
-        var revisions = Path.Combine(RunDir(entry.Id), "revisions");
+        var revisions = Path.Combine(runDir, "revisions");
         if (!Directory.Exists(revisions)) return;
         var ordered = Directory.EnumerateDirectories(revisions).Where(d => Path.GetFileName(d).Length == 32)
             .OrderByDescending(Directory.GetLastWriteTimeUtc).ToArray();
         foreach (var directory in ordered.Skip(3).Where(d => Path.GetFileName(d) != entry.Revision && !pinned.Contains(Path.GetFileName(d))))
         { CheckTree(directory); Directory.Delete(directory, true); }
+    }
+
+    // The clock starts at the first verified schema-2 save seen here, not at copy time: File.Copy keeps the old
+    // manifest's write time, and older builds never recorded when the backup was made. Prune only runs after a
+    // successful commit with no SL in progress, so reaching the deadline means a later session saved and verified
+    // again. Unverified or unreadable state, an unparsable or future stamp, all keep the backup and restart the clock.
+    private bool ReclaimMigrationBackup(RunEntry entry, string migration, DateTimeOffset now)
+    {
+        var stamp = migration + ".verified";
+        RunEntry current;
+        try { current = Read(entry.Id); _ = ReadPayload(current); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException) { return false; }
+        if (current.Schema != 2 || current.Revision != entry.Revision) return false;
+        if (!File.Exists(stamp) || !DateTimeOffset.TryParse(File.ReadAllText(stamp), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var since) || since > now)
+        {
+            var temp = stamp + ".tmp";
+            File.WriteAllText(temp, now.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            File.Move(temp, stamp, overwrite: true);
+            return false;
+        }
+        if (now - since < MigrationBackupRetention) return false;
+        CheckPlain(migration); File.Delete(migration); File.Delete(stamp);
+        return true;
     }
 
     public RunEntry Rename(string id, string name)

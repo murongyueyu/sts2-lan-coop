@@ -88,15 +88,18 @@ internal sealed class LanPanel
         }
         Text("创建后，在大厅选择角色并等待朋友加入。", 22);
         _host = Button("创建房间", Host); _host.Disabled = _hostBlock != null;
-        if (_hostBlock != null) Text(_hostBlock, 20);
+        Reason(_hostBlock, "HostBlockReason");
         Section(LanPage.Join);
         _address = Input("房主 IP / 域名:端口", settings.RecentConnections.FirstOrDefault() ?? "");
         _address.PlaceholderText = "192.168.1.8:33771";
         Button("查看房间", () => _ = Inspect());
         _sync = Button(LanCapability.Android ? "下载主机模组" : "检查 / 同步模组", () => _ = SyncMods());
         _sync.Disabled = !LanCapability.CanInspectMods;
+        Reason(LanCapability.ModInspectBlockReason, "ModSyncBlockReason");
         _slots = new VBoxContainer(); _target.AddChild(_slots);
         _join = Button("连接房间", () => _ = Join()); _join.Disabled = _joinBlock != null;
+        // Say why the button is disabled right next to it, as the create page does for its own button.
+        Reason(_joinBlock, "JoinBlockReason");
         _address.TextSubmitted += text => { if (!_busy && _joinBlock == null) _ = Join(); };
         foreach (var recent in settings.RecentConnections)
             Button(recent, () => { if (!_busy) { _address.Text = recent; _inspected = null; } });
@@ -105,6 +108,7 @@ internal sealed class LanPanel
         Section(LanPage.Settings);
         _restore = Button("恢复同步前的模组配置", () => _ = RestoreMods());
         _restore.Disabled = LanCapability.ModSyncBlockReason != null;
+        Reason(LanCapability.ModSyncBlockReason, "RestoreBlockReason");
         if (LanCapability.Windows)
         {
             _organizeWorkshop = Button("整理 Steam 工坊原目录", () => _ = OrganizeWorkshop());
@@ -112,10 +116,11 @@ internal sealed class LanPanel
         }
         _unlock = Button("共用原版 / 模组解锁", () => { if (!_busy) SharedUnlocks.Configure(_menu, text => { if (!_disposed) _status!.Text = text; }); });
         _unlock.Disabled = LanCapability.SharedUnlockBlockReason != null;
+        Reason(LanCapability.SharedUnlockBlockReason, "UnlockBlockReason");
         _reloadKey = Input("快速SL快捷键（off关闭）", settings.QuickReloadHotkey);
         Button("保存设置", () => { try { ApplySettings(); _status!.Text = "设置已保存。"; } catch (Exception ex) { _status!.Text = ex.Message; } });
         _target = _body;
-        _status = Text(page == LanPage.Join ? "填写局域网、虚拟组网地址或外部UDP隧道地址。" : "", 22);
+        _status = _layer.AddStatus(page == LanPage.Join ? "填写局域网、虚拟组网地址或外部UDP隧道地址。" : "");
         _close = new UiAction(_layer.Footer, "返回", CloseOrCancel);
         _layer.TreeExiting += () => { _disposed = true; _joinCancellation?.Cancel(); _requestCancel?.Cancel(); };
         ModSyncWorkflow.ShowPending(_menu, value => _address.Text = value, value => { if (!_disposed) _status!.Text = value; });
@@ -124,6 +129,8 @@ internal sealed class LanPanel
     }
 
     private Label Text(string text, int size = 24) => NativeUi.Label(_target, text, size);
+    // A button that is disabled for good gets its reason right below it, so tapping it is never silent.
+    private void Reason(string? reason, string name) { if (reason != null) Text(reason, 20).Name = name; }
     private LineEdit Input(string label, string value)
     {
         Text(label, 22);

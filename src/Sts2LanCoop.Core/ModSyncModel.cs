@@ -88,6 +88,30 @@ public static class ModSyncRules
         foreach(var id in required.ToArray())Visit(id);
         return required;
     }
+    // Phone hosts never distribute mods (user decision 2026-12-11). A guest only gets this list, grouped by what it
+    // has to do by hand. Compare already lets cosmetic extras stay, so they never appear here.
+    public static string ManualFixSummary(SyncComparison comparison)
+    {
+        static string Line(SyncChange c, string? detail)
+        {
+            var version = c.Target?.Version ?? c.Local?.Version;
+            return $"· {c.Name}{(string.IsNullOrEmpty(version) ? "" : " " + version)}（{c.Id}）" + (detail == null ? "" : "：" + detail);
+        }
+        var groups = new (string Action, string Title, Func<SyncChange, string?> Detail)[]
+        {
+            ("add", "缺少的模组（需要安装）", _ => null),
+            ("replace", "版本或文件不同（需要换成房主的版本）", c => c.Reason),
+            ("enable", "已安装但没有启用（需要启用）", _ => null),
+            ("disable", "本机多出的模组（房主没有，需要禁用）", c => c.Reason),
+        };
+        var parts = new List<string>();
+        foreach (var (action, title, detail) in groups)
+        {
+            var items = comparison.Changes.Where(c => c.Action == action).OrderBy(c => c.Name, StringComparer.Ordinal).ToArray();
+            if (items.Length > 0) parts.Add(title + "\n" + string.Join("\n", items.Select(c => Line(c, detail(c)))));
+        }
+        return string.Join("\n\n", parts);
+    }
     public static SyncComparison Compare(SyncProfile host, IReadOnlyList<SyncMod> local,string localGame="v0.107.1")
     {
         var result=new SyncComparison();

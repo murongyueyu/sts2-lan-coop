@@ -23,9 +23,12 @@ internal static class MobileModSync
         var report = WriteReport(host, local, diff);
         if (host.Platform == ModSyncRules.AndroidPlatform)
         {
-            progress(diff.Matches ? "主要模组文件与手机房主一致；进房时继续执行原版内容校验。" :
-                "手机房主不分发模组，请按以下差异手动调整后重启再连接：\n" + string.Join("\n", diff.Changes.Select(c =>
-                    $"{ActionName(c.Action)} {c.Name} [{c.Id}]：{c.Reason}")) + "\n完整差异报告：" + report);
+            if (diff.Matches) progress("主要模组文件与手机房主一致；进房时继续执行原版内容校验。");
+            else
+            {
+                ModSyncWorkflow.ShowPhoneHostDifferences(parent, diff, progress);
+                GD.Print("[STS2 LAN Co-op] 与手机房主的完整差异报告：" + report);
+            }
             return diff.Matches;
         }
         // Old imports can now pass verification while still sharing a directory.
@@ -109,7 +112,7 @@ internal static class MobileModSync
         }).ToArray();
         File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Version = "0.9.0-alpha.4", HostRevision = host.Revision, comparison.Matches,
+            Version = "0.9.0-alpha.7", HostRevision = host.Revision, comparison.Matches,
             comparison.Errors, comparison.Changes, Mods = entries
         }, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print("[STS2 LAN Co-op] Android mod comparison: " + (comparison.Matches ? "matched" : "different") + "; report=" + path);

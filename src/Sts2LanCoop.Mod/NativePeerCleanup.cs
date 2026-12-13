@@ -3,7 +3,9 @@ using System.Reflection;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Multiplayer.Transport.ENet;
+using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
 
 namespace Sts2LanCoop.Mod;
 
@@ -48,5 +50,22 @@ internal static class NativePeerCleanup
             // Transport is already terminal. Only remove/notify; another native PeerDisconnectNow may target a freed ENet peer.
             RemoveDeadConnection.Invoke(host, [connection, NetError.Timeout, true]);
         }
+    }
+}
+
+// The native start lobby stays subscribed to host disconnects until NGame.StartRun has entered the first act.
+// The character select screen is freed as soon as NRun replaces the menu, so a guest leaving in that window
+// made the screen touch disposed nodes. The exception escaped NetHostGameService.ClientDisconnected and kept
+// later subscribers (the run lobby) from hearing about the disconnect. Only the freed screen's display update is
+// skipped; the lobby still removes the player and raises its own PlayerDisconnected event.
+[HarmonyPatch(typeof(NCharacterSelectScreen), nameof(NCharacterSelectScreen.RemotePlayerDisconnected))]
+internal static class FreedLobbyScreenDisconnect
+{
+    [HarmonyPrefix]
+    private static bool Prefix(NCharacterSelectScreen __instance, StartRunLobbyPlayer player)
+    {
+        if (!LanSession.Active || GodotObject.IsInstanceValid(__instance) && __instance.IsInsideTree()) return true;
+        GD.Print($"[STS2 LAN Co-op] 选角界面已释放，跳过玩家 {player.id} 断开的界面更新；大厅断线处理照常进行。");
+        return false;
     }
 }

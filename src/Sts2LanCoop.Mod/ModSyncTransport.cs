@@ -7,6 +7,8 @@ namespace Sts2LanCoop.Mod;
 
 internal static class ModSyncTransport
 {
+    // Phone hosts never serve mod files, whatever an old ShareMods setting says (user decision 2026-12-11).
+    public const string PhoneHostNoFiles="手机房主不分发模组。";
     private static Task<SyncProfile>? _profile;
     private static byte[]? _profileBytes;
     public static SyncProfile? Published=>_profile is {IsCompletedSuccessfully:true}?_profile.Result:null;
@@ -49,6 +51,7 @@ internal static class ModSyncTransport
                     }
                     else if(request.Operation=="chunk")
                     {
+                        if(LanCapability.Android)throw new IOException(PhoneHostNoFiles);
                         if(!LanSession.Settings.ShareMods)throw new IOException("主机已关闭文件共享。");
                         var mod=profile.Mods.FirstOrDefault(m=>m.Bundle.Length==64&&m.Bundle==request.Hash)??throw new IOException("文件未共享。");
                         if(request.Offset>=mod.BundleSize)throw new InvalidDataException("文件偏移越界。");

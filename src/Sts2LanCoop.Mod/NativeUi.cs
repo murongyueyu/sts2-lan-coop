@@ -110,6 +110,7 @@ internal partial class NativePage : Control
     public HBoxContainer Footer { get; private set; } = null!;
     public Action? CloseRequested { get; set; }
     private Control _layout = null!;
+    private ScrollContainer _scroll = null!;
     public bool Busy { get; set; }
     private void Build()
     {
@@ -126,13 +127,27 @@ internal partial class NativePage : Control
         _layout.AddChild(paper); paper.Position = new Vector2(80, 90); paper.Size = new Vector2(1240, Dialog ? 420 : 770);
         var title = NativeUi.Label(_layout, Heading, 46, true); title.Position = new Vector2(100, 14); title.Size = new Vector2(1200, 65);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var scroll = new ScrollContainer { Position = new Vector2(140, 125), Size = new Vector2(1120, Dialog ? 340 : 690),
+        var scroll = _scroll = new ScrollContainer { Position = new Vector2(140, 125), Size = new Vector2(1120, Dialog ? 340 : 690),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         _layout.AddChild(scroll);
         Body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; Body.AddThemeConstantOverride("separation", 12); scroll.AddChild(Body);
         Footer = new HBoxContainer { Position = new Vector2(100, Dialog ? 530 : 890), Size = new Vector2(1200, 85), Alignment = BoxContainer.AlignmentMode.Center };
         _layout.AddChild(Footer); Footer.AddThemeConstantOverride("separation", 24);
         Resized += Fit; Fit();
+    }
+    // A status line fixed above the footer, outside the scroll area, so results and errors stay visible
+    // however long the page body grows. The body's scroll area shrinks to make room.
+    public Label AddStatus(string text, int size = 22)
+    {
+        if (_layout == null || Dialog) throw new InvalidOperationException("状态行只用于已加入场景树的完整页面。");
+        _scroll.Size = new Vector2(_scroll.Size.X, 595);
+        // Long results (e.g. mod differences) scroll inside this fixed area instead of being cut off.
+        var area = new ScrollContainer { Name = "LanStatusArea", Position = new Vector2(140, 730), Size = new Vector2(1120, 120),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        _layout.AddChild(area);
+        var status = NativeUi.Label(area, text, size);
+        status.Name = "LanStatus";
+        return status;
     }
     private void Fit()
     {

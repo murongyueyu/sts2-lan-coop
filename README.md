@@ -3,11 +3,11 @@
 面向《杀戮尖塔 2》（Slay the Spire 2）的**局域网 / 地址直连四人合作 Mod**。让最多四名玩家通过实体局域网、虚拟组网（Radmin）或 UDP 穿透（樱花）进入同一个合作房间。
 
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![version](https://img.shields.io/badge/version-0.9.0--alpha.4-orange)
+![version](https://img.shields.io/badge/version-0.9.0--alpha.7-orange)
 ![game](https://img.shields.io/badge/game-v0.111.1%20%7C%20v0.114.0%20%7C%20v0.115.0-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
-> English: a LAN / direct-IP co-op mod for *Slay the Spire 2*, **game v0.111.1, v0.114.0 and public-beta v0.115.0** (0.9.0-alpha.4 was fully retested on v0.115.0 only; older builds remain listed but were not retested), **experimental Android hosting**. Native-style Steam/LAN menus, 4-player rooms, named multiplayer saves, saved-role takeover cards, pause-menu quick reload, solo reload and multi-save library, host mod synchronization, optional shared unlocks, and explicit working-save conflict recovery. All players in a room must run the same game and mod versions. Steam, offline (non-Steam) builds and Android guests are supported. Android hosting is experimental: resume and quick reload on a phone host are untested. GPL-3.0.
+> English: a LAN / direct-IP co-op mod for *Slay the Spire 2*, **game v0.111.1, v0.114.0 and public-beta v0.115.0** (0.9.0-alpha.7 was retested on v0.115.0 only, in an isolated Windows environment; older builds remain listed but were not retested), **experimental Android hosting**. Native-style Steam/LAN menus, 4-player rooms, named multiplayer saves, saved-role takeover cards, pause-menu quick reload, solo reload and multi-save library, host mod synchronization, optional shared unlocks, and explicit working-save conflict recovery. All players in a room must run the same game and mod versions. Steam, offline (non-Steam) builds and Android guests are supported. Android hosting is experimental: resume, quick reload and retry on a phone host, and phone-to-phone rooms, are untested on real devices. Phone hosts never distribute mods. GPL-3.0.
 
 ## 安装（下载即用）
 
@@ -77,7 +77,22 @@
 
 **alpha 开发版；Android 客机联机已支持并开放，跨网络整局与不同启动器版本仍以实际反馈为准。**
 
-- **0.9.0-alpha.4（当前，试验版）**：适配测试版 v0.115.0（进度存档新格式下的共用解锁）。电脑端在 v0.115.0 隔离环境完整回归：四人联机、断线恢复、存档与角色接管、快速 SL、单人存档、共用解锁、失败与结束处理共 837 项及主机模组同步通过；其他游戏版本、手机真机与跨网络未复测。安卓房主功能与 alpha.3 相同。
+- **0.9.0-alpha.7（当前，试验版）**，包含此前未单独发布的 alpha.5 与 alpha.6：
+  - 加入页和设置页的按钮不可用时会写明原因，操作结果固定显示在页面下方（issue 1）。
+  - 修复开局期间客机掉线时房主报错、对局可能收不到“玩家离开”的问题。
+  - 手机房主不分发模组；客机与手机房主模组不一致时，弹窗列出缺少、版本不同、未启用和本机多出的玩法模组。
+  - 旧格式联机存档的迁移备份在验证通过 7 天后自动回收。
+  - 电脑端在 v0.115.0 隔离环境回归 27 组场景 980 项及主机模组同步通过（手机房主为电脑模拟）。全员必须使用同一 Mod 版本，不能与 alpha.4 混用。
+
+**尚未实测（可能有问题，请先备份存档，欢迎带日志反馈）：**
+
+- 手机做房主时的续局、快速 SL、失败读档重试；手机锁屏、来电、切后台、切换网络后的表现。
+- 手机客机连接手机房主，包括模组不一致时的弹窗。
+- 手机热点直连：唯一一次真机测试没有连上，原因未查明，建议改用樱花 UDP 隧道。
+- 虚拟组网与跨网络打完整一局、真实 Steam 好友邀请、第三方模组组合。
+- Blitz 与 Dread 模式；除 v0.115.0 以外的游戏版本在本版没有重新运行测试。
+
+- **0.9.0-alpha.4**：适配测试版 v0.115.0（进度存档新格式下的共用解锁）。电脑端在 v0.115.0 隔离环境完整回归：四人联机、断线恢复、存档与角色接管、快速 SL、单人存档、共用解锁、失败与结束处理共 837 项及主机模组同步通过；其他游戏版本、手机真机与跨网络未复测。安卓房主功能与 alpha.3 相同。
 
 - **0.9.0-alpha.3**：安卓手机可做房主——建房、继续对局、快速 SL、失败读档重试；支持正式版 v0.111.1。真机仅验证过（alpha.2）经樱花隧道建房、电脑进房并开局进入战斗；**手机续局与快速 SL 未做任何运行测试**，本版只跑了核心逻辑检查与构建。手机热点直连目前可能连不上；手机房主不分发模组；切后台可能掉线。欢迎附启动器日志反馈。
 

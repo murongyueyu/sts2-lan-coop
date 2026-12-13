@@ -22,12 +22,7 @@ internal static class ModSyncWorkflow
         var comparison=ModSyncRules.Compare(profile,local,GameBuild.Version);
         if(comparison.Errors.Count>0)throw new InvalidOperationException(string.Join("\n",comparison.Errors));
         if(comparison.Matches){progress("模组与主机一致，兼容的个人美化已保留。");return true;}
-        if(profile.Platform==ModSyncRules.AndroidPlatform)
-        {
-            progress("手机房主不分发模组，请按以下差异手动调整后重启再连接：\n"+string.Join("\n",
-                comparison.Changes.Select(c=>$"{ActionName(c.Action)} {c.Name} [{c.Id}] {c.Target?.Version??c.Local?.Version}：{c.Reason}")));
-            return false;
-        }
+        if(profile.Platform==ModSyncRules.AndroidPlatform){ShowPhoneHostDifferences(parent,comparison,progress);return false;}
         var changes=string.Join("\n",comparison.Changes.Select(c=>$"{ActionName(c.Action)} {c.Name} [{c.Id}] {c.Target?.Version??c.Local?.Version}：{c.Reason}"));
         if(comparison.Changes.All(c=>c.Action is "enable" or "disable"))
         {
@@ -64,6 +59,14 @@ internal static class ModSyncWorkflow
         }
         else progress("下载已缓存，未应用。再次检查可复用缓存。事务："+plan.Id);
         return false;
+    }
+    public const string PhoneHostDifferencesTitle="与手机房主的模组不一致";
+    // Phone hosts never distribute mods: list what differs in one popup and stop. Nothing is downloaded or changed.
+    internal static void ShowPhoneHostDifferences(Node parent,SyncComparison comparison,Action<string> progress)
+    {
+        progress("与手机房主的模组不一致，未连接。差异见弹窗。");
+        NativeUi.Notice(parent,PhoneHostDifferencesTitle,ModSyncRules.ManualFixSummary(comparison)+
+            "\n\n手机房主不分发模组。请自行安装或调整成与房主一致，重启游戏后再连接。美化类模组可以保留。");
     }
     private static string ActionName(string action)=>action switch{"add"=>"新增","replace"=>"替换","enable"=>"启用","disable"=>"禁用",_=>action};
     internal static async Task<SyncApplyPlan> Prepare(SyncProfile profile,SyncComparison comparison,List<SyncMod> local,

@@ -12,6 +12,8 @@ internal static class LanCapability
     public static bool Windows => Kind == LanPlatformKind.Windows;
     public static bool Android => Kind == LanPlatformKind.Android;
     public static bool CanInspectMods => Windows || Android;
+    public static string? ModInspectBlockReason => CanInspectMods ? null :
+        $"此开发版仅在 Windows 和 Android 提供模组比较（当前系统：{Platform}）。";
     public static PeerCapabilities Capabilities => new()
     {
         Platform = Android ? "Android" : Platform, ReloadVersion = LanPlatform.CanQuickReload(Kind) ? 3 : 0,
