@@ -65,7 +65,7 @@ internal static class AdmissionTransport
     private static AdmissionMessage Info() => new()
     {
         Session = Session, Capabilities = LanCapability.Capabilities, NativeMessages = NativeMessageCompatibility.Capture(), Resume = LanSession.ResumeEntry != null,
-        Revision = LanSession.ResumeEntry?.Revision ?? "", Name = LanSession.ResumeEntry?.Name ?? "新的多人冒险",
+        Revision = LanSession.ResumeEntry?.Revision ?? "", Name = LanSession.ResumeEntry?.Name ?? (LanSession.IsDread ? "恐惧模式（Dread）" : "新的多人冒险"),
         Running = RunManager.Instance.IsInProgress,
         RequiresRunState = NeuvilletteRunInterop.Required,
         Count = LanSession.ResumeEntry?.PlayerCount ?? 4, Slots = LanSession.ResumeEntry?.Slots ?? [],
@@ -131,9 +131,8 @@ internal static class AdmissionTransport
         finally { peer?.PeerDisconnectNow(); connection.Destroy(); }
     }
 
-    // 期0诊断：握手报文只取前13字节，避免把角色预留令牌写进日志。
-    private static string Prefix(byte[] bytes) =>
-        Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, bytes.Length == 77 ? 13 : 48)));
+    // 日志脱敏：任何长度的握手报文都不输出令牌字节，仅输出类型、netId、Magic位置及必要长度。
+    private static string Describe(byte[] bytes) => AdmissionWire.DescribePacketForLog(bytes);
     private static string Chain(Exception ex)
     {
         var parts = new List<string>();
@@ -183,21 +182,20 @@ internal static class AdmissionTransport
                     // One handshake per newly connected transport, with a short-lived slot claim.
                     if (!Pending.Remove(data.peer))
                     {
-                        GD.Print($"[STS2 LAN Co-op] 忽略未预登记的0类报文：长度{data.packetData.Length}，前缀{Prefix(data.packetData)}");
+                        GD.Print($"[STS2 LAN Co-op] 忽略未预登记的0类报文：{Describe(data.packetData)}");
                         continue;
                     }
-                    if (data.packetData.Length != 77 || !data.packetData.AsSpan(9, 4).SequenceEqual(AdmissionWire.Magic))
-                        throw new InvalidDataException("请所有玩家统一使用支持角色接管的Mod版本。");
-                    var id = BinaryPrimitives.ReadUInt64BigEndian(data.packetData.AsSpan(1, 8));
+                    var claim = AdmissionWire.ParseHandshakeClaim(data.packetData);
+                    var id = claim.NetId;
                     if (host.ConnectedPeerIds.Contains(id)) throw new InvalidOperationException("角色仍在线。");
                     if (RunManager.Instance.IsInProgress) throw new InvalidOperationException("对局已开始。");
-                    var grant = _reservations.Consume(Encoding.ASCII.GetString(data.packetData, 13, 64), id);
+                    var grant = _reservations.Consume(claim.Token, id);
                     People[id] = grant.Person;
                     Capabilities[id] = grant.Capabilities;
                     var names = new Dictionary<string, string>(Names) { [id.ToString()] = grant.Name };
                     SetNames(names);
-                    GD.Print($"[STS2 LAN Co-op] 入房握手已受理：角色{id}，长度{data.packetData.Length}，前缀{Prefix(data.packetData)}");
-                    data.packetData = data.packetData[..9];
+                    GD.Print($"[STS2 LAN Co-op] 入房握手已受理：角色{id}，{Describe(data.packetData)}");
+                    data.packetData = data.packetData[..AdmissionWire.NativeHandshakeLength];
                     try { Receive.Invoke(host, [data]); }
                     catch (Exception ex) { throw new InvalidOperationException("原版处理握手请求时报错。", ex); }
                     try { _ = (Task)Handshake.Invoke(host, [data.peer])!; }
@@ -210,8 +208,8 @@ internal static class AdmissionTransport
             }
             catch (Exception ex)
             {
-                // 期0诊断：记录报文长度与前缀（握手报文只取前13字节，不含令牌）和完整异常链。
-                GD.PushWarning($"[STS2 LAN Co-op] 拒绝无效连接：{Chain(ex)}；长度{data.packetData.Length}，前缀{Prefix(data.packetData)}\n{ex.GetBaseException().StackTrace}");
+                // 期0诊断：记录脱敏报文摘要和完整异常链（不含角色预留令牌）。
+                GD.PushWarning($"[STS2 LAN Co-op] 拒绝无效连接：{Chain(ex)}；{Describe(data.packetData)}\n{ex.GetBaseException().StackTrace}");
                 Pending.Remove(data.peer); data.peer.PeerDisconnectNow();
             }
         }

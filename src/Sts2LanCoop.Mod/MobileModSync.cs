@@ -112,7 +112,7 @@ internal static class MobileModSync
         }).ToArray();
         File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Version = "0.9.0-alpha.7", HostRevision = host.Revision, comparison.Matches,
+            Version = "0.9.0-alpha.9", HostRevision = host.Revision, comparison.Matches,
             comparison.Errors, comparison.Changes, Mods = entries
         }, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print("[STS2 LAN Co-op] Android mod comparison: " + (comparison.Matches ? "matched" : "different") + "; report=" + path);

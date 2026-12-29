@@ -12,7 +12,7 @@ public static class UnlockProgress
     public static JsonObject Read(byte[] bytes)
     {
         if(bytes.Length is 0 or >16*1024*1024)throw new InvalidDataException("进度文件为空或过大，未同步。");
-        var value=JsonNode.Parse(bytes) as JsonObject??throw new InvalidDataException("进度文件不是JSON对象。");
+        var value=Utf8JsonBytes.ParseNode(bytes) as JsonObject??throw new InvalidDataException("进度文件不是JSON对象。");
         if(value["schema_version"]?.GetValue<int>() is not (21 or 24 or 25 or 27))throw new InvalidDataException("共用解锁支持schema 21/24/25/27；请先由对应游戏迁移存档。");
         return value;
     }

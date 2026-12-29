@@ -4,9 +4,13 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Multiplayer.Connection;
 using Sts2LanCoop.Core;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
+using MegaCrit.Sts2.Core.Multiplayer.Messages.Lobby;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Managers;
 namespace Sts2LanCoop.Mod;
@@ -22,6 +26,55 @@ internal static class GameBuild
             (MegaCrit.Sts2.Core.Models.CharacterModel)(AccessTools.Field(p.GetType(), "character")?.GetValue(p) ?? AccessTools.Property(p.GetType(), "character").GetValue(p))!);
     public static string Version=>"v"+(MegaCrit.Sts2.Core.Debug.ReleaseInfoManager.Instance.ReleaseInfo?.Version??"unknown").TrimStart('v');
     public static bool Supported=>SupportedGameVersions.Contains(Version);
+
+    // Dread mode (added in newer builds) is detected purely at runtime so this single DLL stays loadable on older versions.
+    private static readonly GameMode? DreadModeValue = Enum.TryParse<GameMode>("Dread", false, out var parsed) ? parsed : null;
+    private static readonly Type? DreadScreenType = AccessTools.TypeByName("MegaCrit.Sts2.Core.Nodes.Screens.Dread.NDreadScreen");
+    private static readonly Type? DreadEpochType = AccessTools.TypeByName("MegaCrit.Sts2.Core.Timeline.Epochs.DreadEpoch");
+    private static readonly MethodInfo? DreadInitHost = DreadScreenType?.GetMethod("InitializeMultiplayerAsHost", [typeof(INetGameService), typeof(int)]);
+    private static readonly MethodInfo? DreadInitClient = DreadScreenType?.GetMethod("InitializeMultiplayerAsClient", [typeof(INetGameService), typeof(ClientLobbyJoinResponseMessage)]);
+    private static readonly MethodInfo? DreadRemoteDisconnected = DreadScreenType?.GetMethod("RemotePlayerDisconnected", [typeof(StartRunLobbyPlayer)]);
+    private static readonly MethodInfo? DreadStartNewMultiplayerRun = DreadScreenType?.GetMethod("StartNewMultiplayerRun", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+    private static readonly MethodInfo? IsEpochRevealedGeneric = typeof(SaveManager).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        .FirstOrDefault(m => m.Name == "IsEpochRevealed" && m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
+    private static readonly MethodInfo? GetSubmenuGeneric = typeof(NSubmenuStack).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        .FirstOrDefault(m => m.Name == nameof(NSubmenuStack.GetSubmenuType) && m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
+
+    public static bool SupportsDread => DreadModeValue.HasValue && DreadScreenType != null && DreadEpochType != null &&
+        DreadInitHost != null && DreadInitClient != null && IsEpochRevealedGeneric != null && GetSubmenuGeneric != null;
+    public static MethodInfo? DreadRemoteDisconnectedMethod => DreadRemoteDisconnected;
+    public static MethodInfo? DreadStartNewMultiplayerRunMethod => DreadStartNewMultiplayerRun;
+    public static bool IsDread(GameMode mode) => DreadModeValue.HasValue && mode == DreadModeValue.Value;
+    public static bool IsLanArchiveMode(GameMode mode) => mode == GameMode.Standard || IsDread(mode);
+    public static bool IsDreadEntry(RunEntry entry) => string.Equals(entry.GameMode, "Dread", StringComparison.OrdinalIgnoreCase);
+    public static string ModeDisplayName(string gameMode) => string.Equals(gameMode, "Dread", StringComparison.OrdinalIgnoreCase) ? "恐惧模式（Dread）" : "普通合作";
+    public static bool IsDreadUnlocked()
+    {
+        if (!SupportsDread) return false;
+        return (bool)IsEpochRevealedGeneric!.MakeGenericMethod(DreadEpochType!).Invoke(SaveManager.Instance, null)!;
+    }
+    public static string? GetDreadHostBlockReason()
+    {
+        if (!SupportsDread) return "当前游戏版本不支持恐惧模式（Dread）。";
+        if (!IsDreadUnlocked()) return "尚未解锁恐惧模式（需先在时间线中揭示恐惧模式节点）。";
+        return null;
+    }
+    public static NSubmenu OpenDreadHost(NSubmenuStack stack, INetGameService host, int maxPlayers)
+    {
+        if (!SupportsDread) throw new InvalidOperationException("当前游戏版本不支持恐惧模式（Dread）。");
+        var screen = (NSubmenu)GetSubmenuGeneric!.MakeGenericMethod(DreadScreenType!).Invoke(stack, null)!;
+        DreadInitHost!.Invoke(screen, [host, maxPlayers]);
+        stack.Push(screen);
+        return screen;
+    }
+    public static NSubmenu OpenDreadClient(NSubmenuStack stack, INetGameService client, ClientLobbyJoinResponseMessage message)
+    {
+        if (!SupportsDread) throw new InvalidOperationException("当前游戏版本不支持恐惧模式（Dread）。");
+        var screen = (NSubmenu)GetSubmenuGeneric!.MakeGenericMethod(DreadScreenType!).Invoke(stack, null)!;
+        DreadInitClient!.Invoke(screen, [client, message]);
+        stack.Push(screen);
+        return screen;
+    }
     private static object Construct(Type type)
     {
         var empty=type.GetConstructor(Type.EmptyTypes);if(empty!=null)return empty.Invoke(null);

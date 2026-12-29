@@ -17,6 +17,7 @@
     <Compile Include="../../tests/RuntimeSmoke/RuntimeConsistencyTest.cs" Condition="'$(RuntimeSmokeTest)' == 'true'" Link="RuntimeConsistencyTest.cs" />
     <Compile Include="../../tests/RuntimeSmoke/RuntimeSoloModeTest.cs" Condition="'$(RuntimeSmokeTest)' == 'true'" Link="RuntimeSoloModeTest.cs" />
     <Compile Include="../../tests/RuntimeSmoke/RuntimePhoneHostModTest.cs" Condition="'$(RuntimeSmokeTest)' == 'true'" Link="RuntimePhoneHostModTest.cs" />
+    <Compile Include="../../tests/RuntimeSmoke/RuntimeDreadTest.cs" Condition="'$(RuntimeSmokeTest)' == 'true'" Link="RuntimeDreadTest.cs" />
     <Compile Include="../Sts2LanCoop.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
     <Reference Include="sts2"><HintPath>$(GameDataDir)/sts2.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="GodotSharp"><HintPath>$(GameDataDir)/GodotSharp.dll</HintPath><Private>false</Private></Reference>

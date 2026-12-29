@@ -33,13 +33,15 @@ internal static class RunStorage
         {
             var run = SaveLibrary.Decode(bytes);
             if (run.PlatformType == PlatformType.Steam) return true;
+            if (run.PlatformType == PlatformType.None && !GameBuild.IsLanArchiveMode(run.GameMode)) return true;
             if (run.PlatformType == PlatformType.None && run.Players.Count is >= 2 and <= 4) return false;
             throw new InvalidDataException("无法识别当前多人工作存档，已保留原文件。");
         });
     }
     public static void TrackNativeSave(SerializableRun save, bool multiplayer)
     {
-        if (multiplayer && LanSession.Active && LanSession.HostedService != null && save.PlatformType == PlatformType.None &&
+        if (multiplayer && LanSession.Active && LanSession.HostedService != null &&
+            GameBuild.IsLanArchiveMode(save.GameMode) && save.PlatformType == PlatformType.None &&
             save.Players.Count is >= 2 and <= 4 && save.Players.Count(p => p.NetId == 1) == 1)
             _nativeSaveKeys.Add(Key(save));
     }
@@ -167,9 +169,14 @@ internal static class TrackNativeWorkingWrites
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.OnEnded))]
 internal static class RetireFinishedRun
 {
-    private static void Prefix(RunManager __instance, out bool __state) => __state = __instance.ShouldSave &&
-        AccessTools.Field(typeof(RunManager), "_runHistoryWasUploaded").GetValue(__instance) is not true &&
-        __instance.DebugOnlyGetState()?.GameMode == GameMode.Standard && (RunStorage.Solo || LanSession.Active);
+    private static void Prefix(RunManager __instance, out bool __state)
+    {
+        var state = __instance.DebugOnlyGetState();
+        __state = __instance.ShouldSave &&
+            AccessTools.Field(typeof(RunManager), "_runHistoryWasUploaded").GetValue(__instance) is not true &&
+            state != null &&
+            ((RunStorage.Solo && state.GameMode == GameMode.Standard) || (LanSession.Active && GameBuild.IsLanArchiveMode(state.GameMode)));
+    }
     private static void Postfix(RunManager __instance, bool isVictory, bool __state, bool __runOriginal, object? __result)
     {
         if (!__state || !__runOriginal || __result == null) return;
@@ -255,7 +262,7 @@ internal static class RetireLanAbandon
     {
         __state = null;
         if (!LanSession.Active || LanSession.HostedService == null || !__instance.ShouldSave ||
-            __instance.DebugOnlyGetState()?.GameMode != GameMode.Standard) return;
+            __instance.DebugOnlyGetState() is not { } state || !GameBuild.IsLanArchiveMode(state.GameMode)) return;
         __state = __instance.ToSave(null);
     }
     private static void Postfix(SerializableRun? __state, bool __runOriginal)

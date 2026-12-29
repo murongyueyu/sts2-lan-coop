@@ -21,6 +21,9 @@ internal sealed class LanPanel
     private readonly LineEdit _port;
     private readonly LineEdit _address;
     private readonly LineEdit _runName;
+    private readonly OptionButton _roomMode;
+    private readonly Label _modeHint;
+    private readonly string? _dreadBlock;
     private readonly LineEdit _reloadKey;
     private readonly CheckButton _shareMods;
     private readonly VBoxContainer _slots;
@@ -75,6 +78,17 @@ internal sealed class LanPanel
         }
         Section(LanPage.Create);
         Text("创建含房主最多4人的联机房间。", 24);
+        Text("游戏模式", 22);
+        _roomMode = new OptionButton { Name = "LanRoomMode", CustomMinimumSize = new Vector2(0, 54) };
+        _roomMode.AddItem("普通合作（Standard）", 0);
+        _dreadBlock = GameBuild.GetDreadHostBlockReason();
+        if (GameBuild.SupportsDread)
+        {
+            _roomMode.AddItem("恐惧模式（Dread · 试验）", 1);
+            if (_dreadBlock != null) _roomMode.SetItemDisabled(1, true);
+        }
+        _target.AddChild(_roomMode);
+        _modeHint = Text("", 20); _modeHint.Name = "RoomModeHint";
         _runName = Input("对局名称", $"多人冒险 {DateTime.Now:MM-dd HH:mm}");
         _port = Input("UDP 监听端口", settings.HostPort.ToString());
         _shareMods = new CheckButton { Text = "允许分享本房间所需模组", ButtonPressed = settings.ShareMods };
@@ -89,6 +103,9 @@ internal sealed class LanPanel
         Text("创建后，在大厅选择角色并等待朋友加入。", 22);
         _host = Button("创建房间", Host); _host.Disabled = _hostBlock != null;
         Reason(_hostBlock, "HostBlockReason");
+        _roomMode.Disabled = _hostBlock != null;
+        _roomMode.ItemSelected += _ => UpdateRoomModeUi();
+        UpdateRoomModeUi();
         Section(LanPage.Join);
         _address = Input("房主 IP / 域名:端口", settings.RecentConnections.FirstOrDefault() ?? "");
         _address.PlaceholderText = "192.168.1.8:33771";
@@ -155,13 +172,32 @@ internal sealed class LanPanel
         LanSession.Save();
     }
 
+    private LanRoomMode SelectedRoomMode => _roomMode.GetSelectedId() == 1 ? LanRoomMode.Dread : LanRoomMode.Standard;
+
+    private void UpdateRoomModeUi()
+    {
+        var isDread = SelectedRoomMode == LanRoomMode.Dread;
+        _runName.Editable = !_busy;
+        if (isDread && _runName.Text.StartsWith("多人冒险 ", StringComparison.Ordinal))
+            _runName.Text = "恐惧模式 " + _runName.Text["多人冒险 ".Length..];
+        else if (!isDread && _runName.Text.StartsWith("恐惧模式 ", StringComparison.Ordinal))
+            _runName.Text = "多人冒险 " + _runName.Text["恐惧模式 ".Length..];
+        if (isDread)
+            _modeHint.Text = "恐惧模式（Dread）：支持本Mod多存档库、角色接管续局、全员快速SL、失败三选一与工作槽保护；需全员已解锁恐惧模式。";
+        else if (_dreadBlock != null)
+            _modeHint.Text = $"普通合作支持本Mod存档库、角色接管与快速SL。恐惧模式暂不可用：{_dreadBlock}";
+        else
+            _modeHint.Text = "普通合作与恐惧模式（Dread）均支持本Mod多存档库、角色接管续局、全员快速SL与失败三选一。";
+    }
+
     private void Host()
     {
         if (_busy) return;
         try
         {
             ApplySettings();
-            var service = LanSession.Host(_menu, _runName.Text);
+            var mode = SelectedRoomMode;
+            var service = LanSession.Host(_menu, _runName.Text, mode: mode);
             _layer.QueueFree();
 
         }
@@ -206,7 +242,9 @@ internal sealed class LanPanel
         catch (OperationCanceledException) { if (!_disposed) _status!.Text = "连接已取消或超时，请检查地址、组网和 UDP 隧道。"; }
         catch (ClientConnectionFailedException ex)
         {
-            if (!_disposed) _status!.Text = $"连接失败：{ex.info}。本机游戏 {GameBuild.Version}；请核对双方游戏版本与 Mod 版本是否一致，以及 UDP 隧道。";
+            var dreadHint = ex.info.ToString().Contains("DreadNotUnlocked", StringComparison.OrdinalIgnoreCase)
+                ? "本机尚未解锁恐惧模式（需先在时间线揭示恐惧模式节点）。" : "";
+            if (!_disposed) _status!.Text = $"连接失败：{dreadHint}{ex.info}。本机游戏 {GameBuild.Version}；请核对双方游戏版本与 Mod 版本是否一致，以及 UDP 隧道。";
             GD.PushWarning($"[STS2 LAN Co-op] {ex}");
         }
         catch (Exception ex)
@@ -233,6 +271,7 @@ internal sealed class LanPanel
         if (_restoreWorkshop != null) _restoreWorkshop.Disabled = busy;
         _unlock.Disabled = busy || LanCapability.SharedUnlockBlockReason != null;
         _name.Editable = _port.Editable = _address.Editable = !busy;
+        _roomMode.Disabled = busy || _hostBlock != null;
         _runName.Editable = !busy;
         _reloadKey.Editable = !busy;
         _shareMods.Disabled = busy || _hostBlock != null || LanCapability.Android;
@@ -302,7 +341,10 @@ internal sealed class LanPanel
     private void ShowSlots(AdmissionMessage info)
     {
         foreach (var child in _slots.GetChildren()) { _slots.RemoveChild(child); child.QueueFree(); }
-        NativeUi.Label(_slots, info.Resume ? $"{info.Name} · {info.Count}人存档" : "新的多人冒险", 28, true);
-        NativeUi.Label(_slots, info.Running ? "对局正在进行。" : info.Resume ? "连接时选择已有角色，保留原来的完整进度。" : "连接后进入原版选角大厅。");
+        var title = info.Resume ? $"{info.Name} · {info.Count}人存档" : string.IsNullOrWhiteSpace(info.Name) ? "新的多人冒险" : info.Name;
+        var isDread = !info.Resume && title.Contains("Dread", StringComparison.OrdinalIgnoreCase);
+        NativeUi.Label(_slots, title, 28, true);
+        NativeUi.Label(_slots, info.Running ? "对局正在进行。" : info.Resume ? "连接时选择已有角色，保留原来的完整进度。" :
+            isDread ? "连接后进入原版恐惧模式大厅（需已解锁恐惧模式；支持多存档、角色接管与快速SL）。" : "连接后进入原版选角大厅。");
     }
 }

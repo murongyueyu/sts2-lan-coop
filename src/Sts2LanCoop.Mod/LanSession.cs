@@ -6,15 +6,19 @@ using MegaCrit.Sts2.Core.Multiplayer.Connection;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
+using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using Sts2LanCoop.Core;
 
 namespace Sts2LanCoop.Mod;
 
+internal enum LanRoomMode { Standard, Dread }
+
 internal static class LanSession
 {
     public static bool Active { get; private set; }
+    public static bool IsDread { get; private set; }
     public static ulong LocalId { get; private set; }
     public static NetHostGameService? HostedService { get; private set; }
     public static RunEntry? ResumeEntry { get; private set; }
@@ -54,7 +58,7 @@ internal static class LanSession
         (NSubmenuStack)(AccessTools.Field(typeof(NSubmenu), "_stack")?.GetValue(menu)
             ?? throw new MissingFieldException("NSubmenu._stack"));
 
-    private static void Begin(ulong id)
+    private static void Begin(ulong id, bool acquireWorkingLease = true)
     {
         if (Active) throw new InvalidOperationException("已有 LAN 会话，请先离开房间。");
         var block = GetBlockReason();
@@ -63,9 +67,10 @@ internal static class LanSession
         NeuvilletteRunInterop.Ensure();
         Settings.Validate();
         Save();
-        RunStorage.AcquireLanSlot();
+        if (acquireWorkingLease) RunStorage.AcquireLanSlot();
         LocalId = id;
         Active = true;
+        IsDread = false;
         RunStateTrust.Reset();
         RunEndFlow.Reset();
         _generation++;
@@ -73,16 +78,20 @@ internal static class LanSession
         QuickReload.Reset();
     }
 
-    public static NetHostGameService Host(NMultiplayerSubmenu menu, string? name = null, RunEntry? resume = null)
+    public static NetHostGameService Host(NMultiplayerSubmenu menu, string? name = null, RunEntry? resume = null, LanRoomMode mode = LanRoomMode.Standard)
     {
         if (GetHostBlockReason() is { } blocked) throw new InvalidOperationException(blocked);
+        var isDread = resume != null ? GameBuild.IsDreadEntry(resume) : mode == LanRoomMode.Dread;
+        if (isDread && GameBuild.GetDreadHostBlockReason() is { } dreadBlocked)
+            throw new InvalidOperationException(dreadBlocked);
         // 手机建房或续局前先确认存档目录可写，避免开局后才发现无法归档。
         LanMobileLifecycle.ProbeSaveAccess();
         if (resume != null) NeuvilletteRunInterop.ValidateSave(SaveLibrary.Catalog.ReadPayload(resume));
-        if (resume == null) SaveLibrary.New(name); else SaveLibrary.Select(resume);
+        if (resume == null) SaveLibrary.New(name, isDread); else SaveLibrary.Select(resume);
         var run = resume == null ? null : SaveLibrary.Decode(SaveLibrary.Catalog.ReadPayload(resume), attachExtensions: true);
         if (run != null) run = RunManager.CanonicalizeSave(run, 1);
         Begin(1); // v0.107.1 ENetHost.NetId is natively fixed to 1.
+        IsDread = isDread;
         ResumeEntry = resume;
         var generation = _generation;
         var host = GameBuild.Host();
@@ -94,17 +103,22 @@ internal static class LanSession
             LanMobileLifecycle.HostingStarted();
             ModSyncTransport.Warm();
             host.Disconnected += _ => { if (_generation == generation) End(); };
-            if (run == null)
+            if (run != null)
             {
-                var screen = Stack(menu).GetSubmenuType<NCharacterSelectScreen>();
-                screen.InitializeMultiplayerAsHost(host, LanSettings.MaximumPlayers);
+                var screen = Stack(menu).GetSubmenuType<NMultiplayerLoadGameScreen>();
+                screen.InitializeAsHost(host, run);
                 Stack(menu).Push(screen);
+                InvitePanel.Show(screen, host, Settings);
+            }
+            else if (isDread)
+            {
+                var screen = GameBuild.OpenDreadHost(Stack(menu), host, LanSettings.MaximumPlayers);
                 InvitePanel.Show(screen, host, Settings);
             }
             else
             {
-                var screen = Stack(menu).GetSubmenuType<NMultiplayerLoadGameScreen>();
-                screen.InitializeAsHost(host, run);
+                var screen = Stack(menu).GetSubmenuType<NCharacterSelectScreen>();
+                screen.InitializeMultiplayerAsHost(host, LanSettings.MaximumPlayers);
                 Stack(menu).Push(screen);
                 InvitePanel.Show(screen, host, Settings);
             }
@@ -156,15 +170,31 @@ internal static class LanSession
             flow = GameBuild.Join(initializer);
             using var cancelNativeJoin = cancellation.Token.Register(flow.CancelToken.Cancel);
             var result = await GameBuild.BeginJoin(flow, initializer, menu.GetTree());
-            if (result.gameMode != GameMode.Standard) throw new InvalidOperationException("仅支持普通合作对局。");
+            var isDread = GameBuild.IsDread(result.gameMode);
+            if (result.gameMode != GameMode.Standard && !isDread) throw new InvalidOperationException("仅支持普通合作或恐惧模式（Dread）对局。");
             if (result.sessionState == RunSessionState.InLobby && result.joinResponse.HasValue && !info.Resume)
             {
-                var screen = Stack(menu).GetSubmenuType<NCharacterSelectScreen>();
-                screen.InitializeMultiplayerAsClient(GameBuild.Service(flow)!, result.joinResponse.Value);
-                Stack(menu).Push(screen);
+                if (isDread)
+                {
+                    if (!GameBuild.SupportsDread) throw new InvalidOperationException("当前游戏版本不支持恐惧模式（Dread）。");
+                    IsDread = true;
+                    GameBuild.OpenDreadClient(Stack(menu), GameBuild.Service(flow)!, result.joinResponse.Value);
+                }
+                else
+                {
+                    var screen = Stack(menu).GetSubmenuType<NCharacterSelectScreen>();
+                    screen.InitializeMultiplayerAsClient(GameBuild.Service(flow)!, result.joinResponse.Value);
+                    Stack(menu).Push(screen);
+                }
             }
             else if (result.sessionState == RunSessionState.InLoadedLobby && result.loadJoinResponse.HasValue && info.Resume)
             {
+                if (isDread)
+                {
+                    if (GameBuild.GetDreadHostBlockReason() is { } dreadBlocked)
+                        throw new InvalidOperationException("无法加入恐惧模式存档：" + dreadBlocked);
+                    IsDread = true;
+                }
                 var screen = Stack(menu).GetSubmenuType<NMultiplayerLoadGameScreen>();
                 screen.InitializeAsClient(GameBuild.Service(flow)!, result.loadJoinResponse.Value);
                 Stack(menu).Push(screen);
@@ -195,6 +225,7 @@ internal static class LanSession
     {
         LanMobileLifecycle.HostingEnded();
         Active = false;
+        IsDread = false;
         LocalId = 0;
         HostedService = null;
         ResumeEntry = null;

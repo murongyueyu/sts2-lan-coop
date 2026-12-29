@@ -56,8 +56,9 @@ if ($Restore) {
 } elseif (Test-Path -LiteralPath $journalPath) {
     throw 'Transaction already started; its existing journal was preserved'
 }
+$utf8NoBom=[Text.UTF8Encoding]::new($false)
 function Save-Journal {
-    $journal | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath ($journalPath+'.tmp') -Encoding UTF8
+    [IO.File]::WriteAllText(($journalPath+'.tmp'),($journal | ConvertTo-Json -Depth 100),$utf8NoBom)
     Move-Item -LiteralPath ($journalPath+'.tmp') -Destination $journalPath -Force
 }
 function Paths($Unit) {

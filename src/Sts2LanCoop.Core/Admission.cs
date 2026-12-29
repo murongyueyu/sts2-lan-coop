@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -38,8 +40,13 @@ public sealed record AdmissionMessage
     public List<string> NativeMessages { get; init; } = [];
 }
 
+public readonly record struct HandshakeClaim(ulong NetId, string Token, int MagicOffset, int ExtraBeforeMagic, int ExtraAfterToken);
+
 public static class AdmissionWire
 {
+    public const int NativeHandshakeLength = 9;
+    public const int ClaimTokenLength = 64;
+    public const int MaxHandshakePacketLength = 4096;
     public static readonly byte[] Magic = [0xF3, 0x53, 0x4C, 0x32];
     public static bool IsControl(byte[] data) => data.AsSpan().StartsWith(Magic);
     public static byte[] Encode(AdmissionMessage message)
@@ -54,6 +61,77 @@ public static class AdmissionWire
         var message = JsonSerializer.Deserialize<AdmissionMessage>(data.AsSpan(4)) ?? throw new InvalidDataException("控制报文为空。");
         if (message.Protocol != 6) throw new InvalidDataException("联机协议版本不同，请所有玩家统一安装0.8.0-alpha.9或更新的同版Mod。");
         return message;
+    }
+
+    public static HandshakeClaim ParseHandshakeClaim(ReadOnlySpan<byte> packet)
+    {
+        if (packet.Length < NativeHandshakeLength || packet[0] != 0)
+            throw new InvalidDataException("无效的握手请求报文。");
+        if (packet.Length > MaxHandshakePacketLength)
+            throw new InvalidDataException("握手请求报文过长，已拒绝连接。");
+        var tail = packet[NativeHandshakeLength..];
+        var (magicCount, firstRelOffset) = FindMagicOccurrences(tail);
+        if (magicCount == 0)
+            throw new InvalidDataException("握手请求缺少联机准入令牌：请确认所有玩家使用同版 LAN Co-op Mod；如使用社区启动器，请检查其本地联机补丁是否改写或截断了握手包。");
+        if (magicCount > 1)
+            throw new InvalidDataException("握手请求包含重复的联机准入标识，已拒绝；请检查是否叠加了冲突的联机补丁或启动器本地联机补丁。");
+        var magicOffset = NativeHandshakeLength + firstRelOffset;
+        var tokenStart = magicOffset + Magic.Length;
+        if (packet.Length - tokenStart < ClaimTokenLength)
+            throw new InvalidDataException("握手请求的联机准入令牌不完整；请确认 Mod 版本一致，并检查启动器本地联机补丁是否截断了握手包。");
+        var tokenBytes = packet.Slice(tokenStart, ClaimTokenLength);
+        foreach (var b in tokenBytes)
+        {
+            if (!char.IsAsciiHexDigit((char)b))
+                throw new InvalidDataException("握手请求的联机准入令牌格式损坏；请确认 Mod 版本一致，并检查启动器本地联机补丁是否改写了握手包。");
+        }
+        var netId = BinaryPrimitives.ReadUInt64BigEndian(packet.Slice(1, 8));
+        var token = Encoding.ASCII.GetString(tokenBytes);
+        return new HandshakeClaim(netId, token, magicOffset, magicOffset - NativeHandshakeLength, packet.Length - (tokenStart + ClaimTokenLength));
+    }
+
+    // Always redact claim tokens across every handshake packet length or layout.
+    public static string DescribePacketForLog(ReadOnlySpan<byte> packet)
+    {
+        if (packet.Length == 0) return "len=0";
+        if (packet[0] != 0)
+            return $"type={packet[0]}, len={packet.Length}, prefix={Convert.ToHexString(packet[..Math.Min(packet.Length, 16)])}";
+        var headLen = Math.Min(packet.Length, NativeHandshakeLength);
+        var headHex = Convert.ToHexString(packet[..headLen]);
+        if (packet.Length < NativeHandshakeLength)
+            return $"type=0, len={packet.Length}, head={headHex}";
+        var netId = BinaryPrimitives.ReadUInt64BigEndian(packet.Slice(1, 8));
+        var (magicCount, firstRelOffset) = FindMagicOccurrences(packet[NativeHandshakeLength..]);
+        if (magicCount == 0)
+            return $"type=0, len={packet.Length}, netId={netId}, head9={headHex}, magic=none";
+        if (magicCount > 1)
+            return $"type=0, len={packet.Length}, netId={netId}, head9={headHex}, magicCount={magicCount}, firstMagicOffset={NativeHandshakeLength + firstRelOffset}";
+        var magicOffset = NativeHandshakeLength + firstRelOffset;
+        var extraBefore = magicOffset - NativeHandshakeLength;
+        var afterMagic = packet.Length - (magicOffset + Magic.Length);
+        if (extraBefore > 0)
+        {
+            var extPreview = Convert.ToHexString(packet.Slice(NativeHandshakeLength, Math.Min(extraBefore, 16)));
+            return $"type=0, len={packet.Length}, netId={netId}, head9={headHex}, magicOffset={magicOffset}, extraBefore={extraBefore}({extPreview}), afterMagic={afterMagic}";
+        }
+        return $"type=0, len={packet.Length}, netId={netId}, head9={headHex}, magicOffset={magicOffset}, extraBefore=0, afterMagic={afterMagic}";
+    }
+
+    private static (int Count, int FirstOffset) FindMagicOccurrences(ReadOnlySpan<byte> span)
+    {
+        var count = 0;
+        var first = -1;
+        var cursor = 0;
+        while (cursor <= span.Length - Magic.Length)
+        {
+            var found = span[cursor..].IndexOf(Magic);
+            if (found < 0) break;
+            var offset = cursor + found;
+            if (first < 0) first = offset;
+            count++;
+            cursor = offset + 1;
+        }
+        return (count, first);
     }
 }
 

@@ -19,7 +19,7 @@ internal static class WorkshopOrganizationWorkflow
         if (latest == null) return;
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(latest));
+            using var doc = Utf8JsonBytes.ParseDocument(File.ReadAllBytes(latest));
             var message = doc.RootElement.GetProperty("State").GetString() switch
             {
                 "applied" => "工坊目录整理完成；已保留备份。",
@@ -45,11 +45,18 @@ internal static class WorkshopOrganizationWorkflow
             {
                 var journal = Path.Combine(d, "journal.json");
                 if (!File.Exists(journal)) return false;
-                using var doc = JsonDocument.Parse(File.ReadAllBytes(journal));
-                return doc.RootElement.GetProperty("State").GetString() is "applied" or "applying" or "failed";
+                try
+                {
+                    using var doc = Utf8JsonBytes.ParseDocument(File.ReadAllBytes(journal));
+                    return doc.RootElement.GetProperty("State").GetString() is "applied" or "applying" or "failed";
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+                { throw new InvalidDataException($"工坊整理日志无法读取（{journal}）：{ex.Message}", ex); }
             }).OrderByDescending(Directory.GetCreationTimeUtc).FirstOrDefault() : null;
             if (latest == null) throw new IOException("没有可恢复的工坊目录整理记录。");
-            plan = JsonSerializer.Deserialize<WorkshopOrganizationPlan>(File.ReadAllBytes(Path.Combine(latest, "plan.json")))!;
+            var planFile = Path.Combine(latest, "plan.json");
+            plan = Utf8JsonBytes.Deserialize<WorkshopOrganizationPlan>(File.ReadAllBytes(planFile))
+                ?? throw new InvalidDataException("工坊整理计划为空：" + planFile);
         }
         else
         {

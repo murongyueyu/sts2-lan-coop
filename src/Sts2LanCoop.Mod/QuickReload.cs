@@ -68,6 +68,8 @@ internal static class QuickReload
         if (ending.Length > 0 && !RunEndFlow.CanRetry(ending)) return "失败处理已过期，请重新组队续玩。";
         if (LanCapability.QuickReloadBlockReason is { } blocked) return blocked;
         if (!LanSession.Active || !RunManager.Instance.IsInProgress) return "请先进入LAN多人对局。";
+        if (RunManager.Instance.DebugOnlyGetState() is { } state && !GameBuild.IsLanArchiveMode(state.GameMode))
+            return "当前游戏模式暂不支持快速SL。";
         if (!LanMobileLifecycle.Foreground) return "请将游戏切回前台后再快速SL。";
         if (Busy && !ignoreBusy) return "快速SL正在进行。";
         if (SaveManager.Instance.CurrentRunSaveTask is { IsCompleted: false }) return "原版正在保存，请稍候再SL。";
@@ -161,7 +163,7 @@ internal static class QuickReload
     private static SerializableRun Decode(byte[] bytes, IEnumerable<ulong> expected)
     {
         var save = SaveLibrary.Decode(bytes, attachExtensions: true);
-        if (save.GameMode != GameMode.Standard || !expected.Order().SequenceEqual(save.Players.Select(p => p.NetId).Order()) ||
+        if (!GameBuild.IsLanArchiveMode(save.GameMode) || !expected.Order().SequenceEqual(save.Players.Select(p => p.NetId).Order()) ||
             !save.Players.Any(p => p.NetId == LanSession.LocalId)) throw new InvalidDataException("SL存档角色集合不匹配。");
         return RunManager.CanonicalizeSave(save, LanSession.LocalId);
     }

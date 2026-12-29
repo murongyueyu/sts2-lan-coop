@@ -3,11 +3,11 @@
 面向《杀戮尖塔 2》（Slay the Spire 2）的**局域网 / 地址直连四人合作 Mod**。让最多四名玩家通过实体局域网、虚拟组网（Radmin）或 UDP 穿透（樱花）进入同一个合作房间。
 
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-![version](https://img.shields.io/badge/version-0.9.0--alpha.7-orange)
+![version](https://img.shields.io/badge/version-0.9.0--alpha.9-orange)
 ![game](https://img.shields.io/badge/game-v0.111.1%20%7C%20v0.114.0%20%7C%20v0.115.0-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
-> English: a LAN / direct-IP co-op mod for *Slay the Spire 2*, **game v0.111.1, v0.114.0 and public-beta v0.115.0** (0.9.0-alpha.7 was retested on v0.115.0 only, in an isolated Windows environment; older builds remain listed but were not retested), **experimental Android hosting**. Native-style Steam/LAN menus, 4-player rooms, named multiplayer saves, saved-role takeover cards, pause-menu quick reload, solo reload and multi-save library, host mod synchronization, optional shared unlocks, and explicit working-save conflict recovery. All players in a room must run the same game and mod versions. Steam, offline (non-Steam) builds and Android guests are supported. Android hosting is experimental: resume, quick reload and retry on a phone host, and phone-to-phone rooms, are untested on real devices. Phone hosts never distribute mods. GPL-3.0.
+> English: a LAN / direct-IP co-op mod for *Slay the Spire 2*, **game v0.111.1, v0.114.0 and public-beta v0.115.0** (0.9.0-alpha.9 was retested on v0.115.0 only, in an isolated Windows environment; older builds remain listed but were not retested), supporting both **Standard and Dread multiplayer rooms** (multi-save library, saved-role takeover, group quick reload, defeat retry/keep/delete choices, and working-save lease protection) plus **Stamethyst Android handshake compatibility (`STA-N1`)** and UTF-8 BOM fixes. All players in a room must run the same game and mod versions. Steam, offline (non-Steam) builds and Android guests are supported. Android hosting, real Android Stamethyst devices, and full cross-device Dread runs are untested on real devices. Phone hosts never distribute mods. GPL-3.0.
 
 ## 安装（下载即用）
 
@@ -39,7 +39,8 @@
 | 问题 | 本项目提供的做法 |
 | --- | --- |
 | 原版只有 Steam 联机 | IPv4 / 域名直连，可配置 UDP 监听端口、复制网卡与樱花外部地址、记住最近成功连接 |
-| 想在手机上和朋友一起玩 | **Android（Sts2MobileLauncher）**：作为客机加入、参与全员快速 SL、比较/下载主机模组包后手动导入；0.9.0 起**试验性支持手机做房主**（建房、续局、快速 SL，不分发模组） |
+| 想在手机上和朋友一起玩 | **Android（Sts2MobileLauncher / Stamethyst）**：作为客机加入（0.9.0-alpha.9 起兼容 Stamethyst `STA-N1` 握手扩展，无需关闭启动器本地联机补丁）、参与全员快速 SL、比较/下载主机模组包后手动导入；0.9.0 起**试验性支持手机做房主**（建房、续局、快速 SL，不分发模组） |
+| 想在局域网开恐惧模式（Dread） | 创建房间页支持切换**恐惧模式（Dread）**（需全员已解锁），完整支持多存档库、角色接管续局、全员快速 SL、团灭失败三选一与工作槽防覆盖保护 |
 | 一局结束就得重开 | 每局独立命名存档 + 「继续多人对局」列表，可重命名后接着打 |
 | 朋友退坑后存档就废了 | 客机可**接替**离线朋友的角色，或彼此**互换**；进度完整保留，不需要原朋友在线 |
 | 打崩了要全员重开房间 | 「快速 SL · 全员重载」：暂停菜单一键或 `Ctrl+F8`，**保留连接和当前角色**回到最近保存点 |
@@ -77,20 +78,28 @@
 
 **alpha 开发版；Android 客机联机已支持并开放，跨网络整局与不同启动器版本仍以实际反馈为准。**
 
-- **0.9.0-alpha.7（当前，试验版）**，包含此前未单独发布的 alpha.5 与 alpha.6：
+- **0.9.0-alpha.9（当前，试验版）**，包含此前未单独发布的 alpha.8：
+  - **修复 0xEF / UTF-8 BOM 报错**：Windows PowerShell 5.1 同步与工坊整理助手（`Apply-ModSync.ps1`、`Organize-Workshop.ps1`）统一改写无 BOM UTF-8；Mod/Core 统一容忍磁盘遗留带 BOM 文件，损坏日志不再阻断局域网面板打开。
+  - **兼容 Stamethyst 启动器握手扩展（`STA-N1`）**：主机握手不再写死 77 字节总长，兼容在 netId 后或令牌后插入的扩展字节（仍仅交前 9 字节给原版），同时彻底脱敏任意长度握手日志；安卓 Stamethyst 客机无需再关闭启动器本地联机补丁。
+  - **新增恐惧模式（Dread）完整联机支持**：支持且已解锁恐惧模式的游戏版本可在局域网创建/加入恐惧模式房间，完整接入多存档库、角色接管续局、全员快速 SL、团灭失败三选一、终局自动清理与工作槽防覆盖保护；新建与续局/接管均强制校验原版恐惧模式解锁，不篡改原版连胜统计。
+  - 电脑端在 v0.115.0 隔离环境通过核心 97 项、PowerShell 助手 17 项、原生 API 189 项 0 缺失、恐惧模式 4 进程全套 65 项，以及 UI+BOM、4 人联机 + 模拟 Stamethyst、快速 SL、多存档、退房恢复与 BOM 模组同步回归。准入 6 / SL 3 / 同步 2 / Schema 2 保持不变，建议全员同步更新到本版。
+
+**尚未实测（可能有问题，请先备份存档，欢迎带日志反馈）：**
+
+- 真实 Android Stamethyst 手机客机直接连接（本版仅在 Windows 隔离环境模拟测试了 `STA-N1` 握手包）。
+- 跨设备/真机打完一整局恐惧模式（Dread）与手机房主恐惧模式。
+- 手机做房主时的续局、快速 SL、失败读档重试；手机锁屏、来电、切后台、切换网络后的表现。
+- 手机客机连接手机房主，包括模组不一致时的弹窗。
+- 手机热点直连：唯一一次真机测试没有连上，原因未查明，建议改用樱花 UDP 隧道。
+- 虚拟组网与跨网络打完整一局、真实 Steam 好友邀请、第三方模组组合。
+- Blitz 模式（本版不开放）；除 v0.115.0 以外的游戏版本在本版没有重新运行测试。
+
+- **0.9.0-alpha.7**，包含此前未单独发布的 alpha.5 与 alpha.6：
   - 加入页和设置页的按钮不可用时会写明原因，操作结果固定显示在页面下方（issue 1）。
   - 修复开局期间客机掉线时房主报错、对局可能收不到“玩家离开”的问题。
   - 手机房主不分发模组；客机与手机房主模组不一致时，弹窗列出缺少、版本不同、未启用和本机多出的玩法模组。
   - 旧格式联机存档的迁移备份在验证通过 7 天后自动回收。
   - 电脑端在 v0.115.0 隔离环境回归 27 组场景 980 项及主机模组同步通过（手机房主为电脑模拟）。全员必须使用同一 Mod 版本，不能与 alpha.4 混用。
-
-**尚未实测（可能有问题，请先备份存档，欢迎带日志反馈）：**
-
-- 手机做房主时的续局、快速 SL、失败读档重试；手机锁屏、来电、切后台、切换网络后的表现。
-- 手机客机连接手机房主，包括模组不一致时的弹窗。
-- 手机热点直连：唯一一次真机测试没有连上，原因未查明，建议改用樱花 UDP 隧道。
-- 虚拟组网与跨网络打完整一局、真实 Steam 好友邀请、第三方模组组合。
-- Blitz 与 Dread 模式；除 v0.115.0 以外的游戏版本在本版没有重新运行测试。
 
 - **0.9.0-alpha.4**：适配测试版 v0.115.0（进度存档新格式下的共用解锁）。电脑端在 v0.115.0 隔离环境完整回归：四人联机、断线恢复、存档与角色接管、快速 SL、单人存档、共用解锁、失败与结束处理共 837 项及主机模组同步通过；其他游戏版本、手机真机与跨网络未复测。安卓房主功能与 alpha.3 相同。
 

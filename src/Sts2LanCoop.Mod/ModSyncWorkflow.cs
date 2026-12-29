@@ -153,9 +153,18 @@ internal static class ModSyncWorkflow
             var latest=Directory.Exists(transactions)?Directory.EnumerateFiles(transactions,"journal.json",SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault():null;
             if(latest!=null)
             {
-                using var journal=JsonDocument.Parse(File.ReadAllBytes(latest));
-                if(journal.RootElement.GetProperty("State").GetString()=="failed")
-                {status("上次同步未完成："+journal.RootElement.GetProperty("Error").GetString()+"。事务日志："+latest);_pendingShown=true;}
+                try
+                {
+                    using var journal=Utf8JsonBytes.ParseDocument(File.ReadAllBytes(latest));
+                    if(journal.RootElement.GetProperty("State").GetString()=="failed")
+                    {status("上次同步未完成："+journal.RootElement.GetProperty("Error").GetString()+"。事务日志："+latest);_pendingShown=true;}
+                }
+                catch(Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
+                {
+                    GD.PushWarning($"[STS2 LAN Co-op] 同步事务日志无法读取（{latest}）：{ex}");
+                    status($"上次同步日志无法读取：{ex.Message}。事务日志：{latest}");
+                    _pendingShown=true;
+                }
             }
             return;
         }
@@ -164,8 +173,11 @@ internal static class ModSyncWorkflow
         {
             try
             {
-                var plan=JsonSerializer.Deserialize<SyncApplyPlan>(File.ReadAllBytes(file))!;
-                var profile=JsonSerializer.Deserialize<SyncProfile>(File.ReadAllBytes(Path.Combine(plan.Storage,"transactions",plan.Id,"profile.json")))!;
+                var plan=Utf8JsonBytes.Deserialize<SyncApplyPlan>(File.ReadAllBytes(file))
+                    ??throw new InvalidDataException("待复核同步计划为空："+file);
+                var profilePath=Path.Combine(plan.Storage,"transactions",plan.Id,"profile.json");
+                var profile=Utf8JsonBytes.Deserialize<SyncProfile>(File.ReadAllBytes(profilePath))
+                    ??throw new InvalidDataException("主机模组资料为空："+profilePath);
                 var comparison=ModSyncRules.Compare(profile,await ModSyncInventory.Read(),GameBuild.Version);
                 address(plan.Endpoint);
                 if(!comparison.Matches){status("重启后模组尚未对齐，请检查应用日志；未自动入房。");return;}
@@ -182,13 +194,20 @@ internal static class ModSyncWorkflow
         var entry=Directory.Exists(root)?Directory.EnumerateDirectories(root).Where(d=>
         {
             var file=Path.Combine(d,"journal.json");if(!File.Exists(file))return false;
-            using var journal=JsonDocument.Parse(File.ReadAllBytes(file));
-            var state=journal.RootElement.GetProperty("State").GetString();
-            return state is "applied" or "applying" || state=="failed" &&
-                (journal.RootElement.GetProperty("Moves").GetArrayLength()>0||journal.RootElement.GetProperty("Installed").GetArrayLength()>0||journal.RootElement.GetProperty("SettingsApplied").GetBoolean());
+            try
+            {
+                using var journal=Utf8JsonBytes.ParseDocument(File.ReadAllBytes(file));
+                var state=journal.RootElement.GetProperty("State").GetString();
+                return state is "applied" or "applying" || state=="failed" &&
+                    (journal.RootElement.GetProperty("Moves").GetArrayLength()>0||journal.RootElement.GetProperty("Installed").GetArrayLength()>0||journal.RootElement.GetProperty("SettingsApplied").GetBoolean());
+            }
+            catch(Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+            { throw new InvalidDataException($"同步事务日志无法读取（{file}）：{ex.Message}",ex); }
         }).OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault():null;
         if(entry==null)throw new IOException("没有可恢复的同步事务。");
-        var plan=JsonSerializer.Deserialize<SyncApplyPlan>(File.ReadAllBytes(Path.Combine(entry,"plan.json")))!;
+        var planFile=Path.Combine(entry,"plan.json");
+        var plan=Utf8JsonBytes.Deserialize<SyncApplyPlan>(File.ReadAllBytes(planFile))
+            ??throw new InvalidDataException("同步计划为空："+planFile);
         if(await Confirm(parent,"恢复联机前模组","将退出游戏并恢复最近一次同步的文件和设置。若同步后又手动改过相关文件，助手会拒绝覆盖；结果见事务日志。",cancel))
         {Launch(plan,true);parent.GetTree().Quit();}
     }

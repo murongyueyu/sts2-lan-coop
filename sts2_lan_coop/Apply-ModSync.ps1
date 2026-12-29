@@ -35,9 +35,11 @@ $mods=Join-Path $game 'mods'
 $settings=Full $p.Settings
 if ([IO.Path]::GetFileName($settings) -ne 'settings.save' -or $settings.StartsWith($mods+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid settings destination' }
 if ($storage.StartsWith($mods+'\',[StringComparison]::OrdinalIgnoreCase) -or $transaction.StartsWith($mods+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Backup must be outside mod scan' }
+$utf8NoBom=[Text.UTF8Encoding]::new($false)
+function Write-Utf8NoBom([string]$Path,[string]$Text) { [IO.File]::WriteAllText($Path,$Text,$utf8NoBom) }
 $journalPath=Join-Path $transaction 'journal.json'
 $journal=@{State='prepared'; Moves=@(); Installed=@(); SettingsApplied=$false; SettingsAfter=''; Error=''}
-function Save-Journal { $journal | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath ($journalPath+'.tmp') -Encoding UTF8; Move-Item -LiteralPath ($journalPath+'.tmp') -Destination $journalPath -Force }
+function Save-Journal { Write-Utf8NoBom ($journalPath+'.tmp') ($journal | ConvertTo-Json -Depth 50); Move-Item -LiteralPath ($journalPath+'.tmp') -Destination $journalPath -Force }
 function Recover {
     # Refuse to overwrite changes made after this transaction.
     foreach ($installed in @($journal.Installed)) {
@@ -72,7 +74,7 @@ function Recover {
                 $list+=@($before.mod_settings.mod_list|Where-Object {$_.id -eq $change.Id -and $_.source -eq $source})
             }
             $now.mod_settings.mod_list=$list
-            $now|ConvertTo-Json -Depth 100|Set-Content -LiteralPath ($settings+'.modsync.tmp') -Encoding UTF8
+            Write-Utf8NoBom ($settings+'.modsync.tmp') ($now|ConvertTo-Json -Depth 100)
             Move-Item -LiteralPath ($settings+'.modsync.tmp') -Destination $settings -Force
         } elseif ($current -ne $p.SettingsHash) { Copy-Item -LiteralPath (Join-Path $transaction 'settings.before') -Destination $settings -Force }
         $journal.SettingsApplied=$false; Save-Journal
@@ -186,7 +188,7 @@ try {
     }
     $config.mod_settings.mod_list=$list
     $newSettings=Join-Path $transaction 'settings.after'
-    $config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $newSettings -Encoding UTF8
+    Write-Utf8NoBom $newSettings ($config | ConvertTo-Json -Depth 100)
     $journal.SettingsAfter=Hash $newSettings; $journal.SettingsApplied=$true; Save-Journal
     Copy-Item -LiteralPath $newSettings -Destination ($settings+'.modsync.tmp') -Force
     Move-Item -LiteralPath ($settings+'.modsync.tmp') -Destination $settings -Force

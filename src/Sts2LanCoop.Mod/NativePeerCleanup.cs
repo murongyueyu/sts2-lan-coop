@@ -62,7 +62,9 @@ internal static class NativePeerCleanup
 internal static class FreedLobbyScreenDisconnect
 {
     [HarmonyPrefix]
-    private static bool Prefix(NCharacterSelectScreen __instance, StartRunLobbyPlayer player)
+    private static bool Prefix(NCharacterSelectScreen __instance, StartRunLobbyPlayer player) => Guard(__instance, player);
+
+    internal static bool Guard(Node __instance, StartRunLobbyPlayer player)
     {
         if (!LanSession.Active || GodotObject.IsInstanceValid(__instance) && __instance.IsInsideTree()) return true;
         GD.Print($"[STS2 LAN Co-op] 选角界面已释放，跳过玩家 {player.id} 断开的界面更新；大厅断线处理照常进行。");

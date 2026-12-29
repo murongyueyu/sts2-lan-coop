@@ -5,6 +5,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Runs;
+using Sts2LanCoop.Core;
 
 namespace Sts2LanCoop.Mod;
 
@@ -125,7 +126,7 @@ internal static class NeuvilletteRunInterop
     {
         Ensure();
         if (!Required) return;
-        using var json = JsonDocument.Parse(bytes);
+        using var json = Utf8JsonBytes.ParseDocument(bytes);
         if (!json.RootElement.TryGetProperty("_ritsulib", out var root) || !root.TryGetProperty("run_saved_data", out var data) ||
             !data.TryGetProperty("Neuvillette", out var mod) || new[] { "settings_sync", "difficulty_state" }.Any(key =>
                 !mod.TryGetProperty(key, out var slot) || !slot.TryGetProperty("data", out var value) || value.ValueKind != JsonValueKind.Object))

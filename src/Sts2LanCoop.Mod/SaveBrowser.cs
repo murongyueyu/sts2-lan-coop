@@ -34,7 +34,8 @@ internal static class SaveBrowser
             else
             {
                 NativeUi.Label(details, entry.Name, 34, true);
-                NativeUi.Label(details, $"第{entry.Act}幕 / 第{entry.Floor}层 · {entry.PlayerCount}人\n{entry.SavedAt.ToLocalTime():yyyy-MM-dd HH:mm}\n游戏版本：{entry.GameVersion}");
+                var modePrefix = solo ? "" : $"模式：{GameBuild.ModeDisplayName(entry.GameMode)} · ";
+                NativeUi.Label(details, $"{modePrefix}第{entry.Act}幕 / 第{entry.Floor}层 · {entry.PlayerCount}人\n{entry.SavedAt.ToLocalTime():yyyy-MM-dd HH:mm}\n游戏版本：{entry.GameVersion}");
                 foreach (var slot in entry.Slots)
                 {
                     NativeUi.Label(details, $"{slot.CharacterTitle} · HP {slot.Hp}/{slot.MaxHp} · 金币 {slot.Gold}", 26, true);
@@ -90,7 +91,11 @@ internal static class SaveBrowser
             {
                 var text = item.Entry is { } e ? (e.Name.Length > 18 ? e.Name[..18] + "…" : e.Name) : $"读取异常 · {item.Id[..8]}";
                 new UiAction(list, text, () => Show(item));
-                if (item.Entry is { } summary) NativeUi.Label(list, $"第{summary.Act}幕 / 第{summary.Floor}层 · {summary.SavedAt.ToLocalTime():MM-dd HH:mm}", 21);
+                if (item.Entry is { } summary)
+                {
+                    var badge = !solo && GameBuild.IsDreadEntry(summary) ? "恐惧模式 · " : "";
+                    NativeUi.Label(list, $"{badge}第{summary.Act}幕 / 第{summary.Floor}层 · {summary.SavedAt.ToLocalTime():MM-dd HH:mm}", 21);
+                }
             }
             if (items.Length == 0) NativeUi.Label(details, "尚无存档，开始新的冒险后会在原版保存点自动归档。");
             else Show(items.FirstOrDefault(i => i.Id == id) ?? items[0]);

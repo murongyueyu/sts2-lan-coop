@@ -91,7 +91,8 @@ internal static class ReloadPreventLateScene
 [HarmonyPatch(typeof(NCharacterSelectScreen), "StartNewMultiplayerRun")]
 internal static class ReloadTrackNewRun
 {
-    private static void Postfix(Task __result) => QuickReload.TrackStartup(__result);
+    internal static void Track(Task __result) => QuickReload.TrackStartup(__result);
+    private static void Postfix(Task __result) => Track(__result);
 }
 [HarmonyPatch(typeof(NMultiplayerLoadGameScreen), "StartRun")]
 internal static class ReloadTrackSavedRun

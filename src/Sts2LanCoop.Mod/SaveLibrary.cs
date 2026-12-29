@@ -64,18 +64,21 @@ internal static class SaveLibrary
             return new RunCatalog(ProjectSettings.GlobalizePath("user://sts2_lan_coop/catalog/" + profile));
         }
     }
-    public static void New(string? name)
+    public static void New(string? name, bool dread = false)
     {
         CheckIdleWrites();
         ImportWorking();
         _newId = Guid.NewGuid().ToString("N");
         _ended = false; _ending = false; ArchiveGeneration++;
-        _newName = RunCatalog.ValidateName(string.IsNullOrWhiteSpace(name) ? $"多人冒险 {DateTime.Now:MM-dd HH:mm}" : name);
+        var fallback = dread ? $"恐惧模式 {DateTime.Now:MM-dd HH:mm}" : $"多人冒险 {DateTime.Now:MM-dd HH:mm}";
+        _newName = RunCatalog.ValidateName(string.IsNullOrWhiteSpace(name) ? fallback : name);
         ActiveEntry = null; LastError = null;
     }
     public static void Select(RunEntry entry)
     {
         CheckIdleWrites();
+        if (GameBuild.IsDreadEntry(entry) && GameBuild.GetDreadHostBlockReason() is { } dreadBlocked)
+            throw new InvalidOperationException(dreadBlocked);
         if(entry.GameVersion!=GameBuild.Version)throw new InvalidOperationException("存档来自不同游戏版本，请使用对应版本；不能直接跨版本续局。");
         if(entry.ModEnvironment.Length>0 && entry.ModEnvironment!=ModSyncInventory.LastEnvironment &&
             !(entry.ModProfile.Count>0 && ModSyncInventory.EnvironmentHash(entry.ModProfile)==ModSyncInventory.LastEnvironment))
@@ -98,7 +101,7 @@ internal static class SaveLibrary
     }
     public static SerializableRun Decode(byte[] bytes, bool attachExtensions = false)
     {
-        var save = JsonSerializer.Deserialize(bytes, JsonSerializationUtility.GetTypeInfo<SerializableRun>())
+        var save = Utf8JsonBytes.Deserialize(bytes, JsonSerializationUtility.GetTypeInfo<SerializableRun>())
             ?? throw new InvalidDataException("多人存档为空。");
         if (attachExtensions)
         {
@@ -117,21 +120,22 @@ internal static class SaveLibrary
         var known = Catalog.Inspect().Select(i => i.Entry).FirstOrDefault(e => e?.PayloadHash == hash);
         if (known != null) return known;
         var run = Decode(bytes);
-        if (run.PlatformType != PlatformType.None) return null; // Native Steam is owned by the working-slot bridge.
+        if (run.PlatformType != PlatformType.None || !GameBuild.IsLanArchiveMode(run.GameMode)) return null; // Steam and unsupported modes stay outside the LAN catalog.
         ValidateRun(run);
         if (RunStateTrust.Keys.Contains(RunStorage.Key(run))) return null;
         if (Catalog.IsRetired("", RunStorage.Key(run), hash)) return null;
         var older = Catalog.Inspect().FirstOrDefault(i => i.Entry?.SourceKey == RunStorage.Key(run))?.Entry;
         if (older != null) return older;
-        return Catalog.Commit(Summarize(run) with { Name = $"导入的多人冒险 {DateTime.Now:MM-dd HH:mm}",
+        var importedPrefix = GameBuild.IsDread(run.GameMode) ? "导入的恐惧模式" : "导入的多人冒险";
+        return Catalog.Commit(Summarize(run) with { Name = $"{importedPrefix} {DateTime.Now:MM-dd HH:mm}",
             Owner = LanSession.Settings.PlayerId }, bytes);
     }
 
     private static void ValidateRun(SerializableRun run)
     {
-        if (run.PlatformType != PlatformType.None || run.GameMode != GameMode.Standard || run.Players.Count is < 2 or > 4 ||
+        if (run.PlatformType != PlatformType.None || !GameBuild.IsLanArchiveMode(run.GameMode) || run.Players.Count is < 2 or > 4 ||
             run.Players.Count(p => p.NetId == 1) != 1)
-            throw new InvalidDataException("仅支持主机ID为1的普通LAN多人存档；已保留原文件。");
+            throw new InvalidDataException("仅支持主机ID为1的普通或恐惧模式LAN多人存档；已保留原文件。");
     }
     internal static RunEntry Summarize(SerializableRun run) => new()
     {
@@ -228,7 +232,7 @@ internal static class ArchiveNativeSavePatch
     [HarmonyPriority(Priority.Last)]
     private static void Postfix(SerializableRun save, bool isMultiplayer, ref Task __result)
     {
-        if (isMultiplayer && LanSession.Active && LanSession.HostedService != null)
+        if (isMultiplayer && LanSession.Active && LanSession.HostedService != null && GameBuild.IsLanArchiveMode(save.GameMode))
             __result = Capture(__result, save, SaveLibrary.ArchiveGeneration, RunStorage.Scope);
         else if (!isMultiplayer && save.Players.Count == 1 && save.GameMode == GameMode.Standard)
             __result = CaptureSolo(__result, save, SoloLibrary.Generation, RunStorage.Scope);
@@ -272,6 +276,7 @@ internal static class SaveExitGuard
             return false;
         }
         if (!LanSession.Active || LanSession.HostedService == null) return true;
+        if (RunManager.Instance.DebugOnlyGetState() is { } lanState && !GameBuild.IsLanArchiveMode(lanState.GameMode)) return true;
         if (!_busy) _ = Guard(__instance);
         return false;
     }

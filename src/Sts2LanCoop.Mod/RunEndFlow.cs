@@ -58,7 +58,9 @@ internal static class RunEndFlow
     }
     public static void Begin(SerializableRun run)
     {
-        if ((!RunStorage.Solo && !LanSession.Active) || run.GameMode != GameMode.Standard || run.Players.Count is < 1 or > 4) return;
+        if (run.Players.Count is < 1 or > 4) return;
+        if (RunStorage.Solo) { if (run.GameMode != GameMode.Standard) return; }
+        else if (!LanSession.Active || !GameBuild.IsLanArchiveMode(run.GameMode)) return;
         var key = RunStorage.Key(run);
         if (_decision is { } existing && existing.Key == key && Current(existing)) return;
         Reset();
@@ -117,9 +119,10 @@ internal static class RunEndFlow
         var page = new NativePage { Name = d.Solo ? "SoloRunFailure" : "LanRunFailure", Heading = d.Host ? "本局失败，如何处理存档？" : "本局失败", Dialog = true,
             FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Enabled };
         ((SceneTree)Engine.GetMainLoop()).Root.AddChild(page); d.Page = page;
+        var dreadNote = !d.Solo && GameBuild.IsDread(d.Run.GameMode) ? "\n（恐惧模式原版已记录本次团灭并重置连胜；读档重试可继续本局进度。）" : "";
         var text = d.Host
             ? d.Entry is { } e ? $"{e.Name}\n保存点：第{e.Act}幕 · 第{e.Floor}层 · {e.SavedAt.ToLocalTime():MM-dd HH:mm:ss}\n" +
-                (d.Solo ? "读档重试会回到此保存点，保留本局角色和进度。" : "读档重试会让全队回到此保存点，保留角色和昵称。")
+                (d.Solo ? "读档重试会回到此保存点，保留本局角色和进度。" : "读档重试会让全队回到此保存点，保留角色和昵称。") + dreadNote
                 : "没有可继续的有效保存点。\n" + d.Error + "\n返回时将保留现有材料，但不能保证能够续玩。"
             : "等待主机选择保留存档、全队读档重试或删除存档并返回大厅。";
         d.Status = NativeUi.Label(page.Body, text, 26);

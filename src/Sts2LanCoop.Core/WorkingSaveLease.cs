@@ -10,7 +10,7 @@ public sealed class WorkingSaveLease(string journal, string working)
     public bool Exists => File.Exists(journal);
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     private static byte[]? Read(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
-    private Lease Load() => JsonSerializer.Deserialize<Lease>(File.ReadAllBytes(journal)) ?? throw new IOException("多人工作槽保护记录无效。");
+    private Lease Load() => Utf8JsonBytes.Deserialize<Lease>(File.ReadAllBytes(journal)) ?? throw new IOException("多人工作槽保护记录无效。");
     private void Write(Lease lease)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
@@ -42,7 +42,7 @@ public sealed class WorkingSaveLease(string journal, string working)
     public string PreserveConflictAndRestore(string backupRoot)
     {
         var journalBytes = File.ReadAllBytes(journal);
-        var lease = JsonSerializer.Deserialize<Lease>(journalBytes) ?? throw new IOException("多人工作槽保护记录无效。");
+        var lease = Utf8JsonBytes.Deserialize<Lease>(journalBytes) ?? throw new IOException("多人工作槽保护记录无效。");
         var main = Read(working); var fallback = Read(working + ".backup");
         var destination = Path.GetFullPath(Path.Combine(backupRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")));
         if (new[] { journal, working, working + ".backup" }.Any(p => Path.GetFullPath(p).StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))

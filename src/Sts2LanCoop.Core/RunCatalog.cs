@@ -98,7 +98,7 @@ public sealed class RunCatalog(string root, RunKind kind = RunKind.Lan)
     {
         ValidateId(id);
         if (IsRetired(id, "")) throw new InvalidOperationException("此存档已删除或结束，不能继续；物理清理失败时可重试清理。");
-        var entry = JsonSerializer.Deserialize<RunEntry>(File.ReadAllBytes(Path.Combine(RunDir(id), "manifest.json")), Json)
+        var entry = Utf8JsonBytes.Deserialize<RunEntry>(File.ReadAllBytes(Path.Combine(RunDir(id), "manifest.json")), Json)
             ?? throw new InvalidDataException("存档索引为空。");
         ValidateId(entry.Revision);
         if (entry.Id != id || entry.Schema is not (1 or 2) || entry.Kind != kind || !ValidPlayers(entry) ||
@@ -162,7 +162,7 @@ public sealed class RunCatalog(string root, RunKind kind = RunKind.Lan)
     {
         if (!Directory.Exists(RetiredPath)) return false;
         CheckPlain(RetiredPath);
-        return Directory.EnumerateFiles(RetiredPath, "*.json").Select(file => JsonSerializer.Deserialize<RetiredRun>(File.ReadAllBytes(file), Json)
+        return Directory.EnumerateFiles(RetiredPath, "*.json").Select(file => Utf8JsonBytes.Deserialize<RetiredRun>(File.ReadAllBytes(file), Json)
             ?? throw new InvalidDataException("退役记录损坏，停止自动导入。"))
             .Any(r => r.Id == id || sourceKey.Length > 0 && r.SourceKey == sourceKey || hash != null && r.Hashes.Contains(hash));
     }
@@ -208,7 +208,7 @@ public sealed class RunCatalog(string root, RunKind kind = RunKind.Lan)
         var migration = Path.Combine(runDir, "manifest.schema1.backup");
         if (File.Exists(migration))
         {
-            var old = JsonSerializer.Deserialize<RunEntry>(File.ReadAllBytes(migration), Json) ?? throw new InvalidDataException("迁移备份无效。");
+            var old = Utf8JsonBytes.Deserialize<RunEntry>(File.ReadAllBytes(migration), Json) ?? throw new InvalidDataException("迁移备份无效。");
             if (!ReclaimMigrationBackup(entry, migration, now)) pinned = pinned.Append(old.Revision).ToArray();
         }
         var revisions = Path.Combine(runDir, "revisions");
